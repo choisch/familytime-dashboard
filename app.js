@@ -2,7 +2,7 @@
 const REPO='choisch/familytime', REPO_ID=1504021075, ISSUE=1, API='https://api.github.com/repos/'+REPO, TITLE='FamilyTime device channel (do not close)';
 const statePrefix='FTSTATE1\n', commandPrefix='FTCMD1\n';
 const $=id=>document.getElementById(id);
-let token='', state=null, timer=null, commands=[], busy=false, epoch=0;
+let token='', state=null, timer=null, commands=[], refreshing=false, submitting=false, commentsLoading=false, epoch=0, mutation=0, requestsKey='';
 const idOk=s=>typeof s==='string'&&/^[\w-]{16,90}$/.test(s);
 const tokenOk=s=>typeof s==='string'&&s.startsWith('github_pat_')&&s.length<512&&!/\s/.test(s);
 const duration=s=>!Number.isFinite(s)||s<0?'—':s<60?Math.ceil(s)+'초':s<3600?Math.floor(s/60)+'분':Math.floor(s/3600)+'시간 '+Math.floor(s%3600/60)+'분';
@@ -15,10 +15,19 @@ function receiptFor(c,s){return (Array.isArray(s?.Receipts)?s.Receipts:[]).find(
 function canRequest(s){return idOk(s?.DeviceId)&&s.Status?.Enabled===true&&['daily','weekly','both'].includes(s.Status.Mode)&&Number.isFinite(Date.parse(s.Updated))&&Date.now()-Date.parse(s.Updated)<86400000&&Date.parse(s.Updated)<Date.now()+300000;}
 function makeCommand(s,minutes,uuid,now=Date.now()){if(!canRequest(s)||![15,30,60].includes(minutes)||!idOk(uuid))throw Error('기기 상태를 먼저 확인해 주세요.');return {DeviceId:s.DeviceId,Id:uuid,Minutes:minutes,Scope:s.Status.Mode,Day:s.Status.Day,WeekStart:s.Status.WeekStart,Expires:Math.floor(now/1000)+86400};}
 async function api(path='',method='GET',body,auth=token){
- const r=await fetch(API+path,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+auth,'X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer'});
- if(!r.ok)throw Error(r.status===401?'토큰이 유효하지 않습니다.':r.status===403||r.status===404?'저장소 또는 Issues 권한을 확인해 주세요.':'GitHub 연결 오류 ('+r.status+')');return r.json();
+ const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  const r=await fetch(API+path,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+auth,'X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+  if(!r.ok)throw Error(r.status===401?'토큰이 유효하지 않습니다.':r.status===403||r.status===404?'저장소 또는 Issues 권한을 확인해 주세요.':'GitHub 연결 오류 ('+r.status+')');
+  return await r.json();
+ }catch(e){
+  if(method==='POST'&&(e.name==='AbortError'||e.name==='TypeError'))throw Error('전송 결과를 확인하지 못했습니다. 최근 요청을 확인한 뒤 다시 시도해 주세요.');
+  if(e.name==='AbortError')throw Error('GitHub 응답이 지연되고 있습니다. 다시 시도해 주세요.');
+  throw e;
+ }finally{clearTimeout(timeout);}
 }
 async function verify(auth){const r=await api('','GET',undefined,auth);if(r.private!==true||r.id!==REPO_ID||r.owner?.login!=='choisch')throw Error('지정 비공개 저장소가 아닙니다. 연결을 중단합니다.');}
+async function readVerifiedState(auth){const [,issue]=await Promise.all([verify(auth),api('/issues/'+ISSUE,'GET',undefined,auth)]);return parseState(issue);}
 async function getComments(auth){const since=encodeURIComponent(new Date(Date.now()-2*86400000).toISOString());let out=[];for(let i=1;i<=20;i++){const rows=await api('/issues/'+ISSUE+'/comments?per_page=100&since='+since+'&page='+i,'GET',undefined,auth);if(!Array.isArray(rows))throw Error('명령 목록 오류');out.push(...rows.map(parseCommand).filter(Boolean));if(rows.length<100)break;}return out;}
 function render(){
  const s=state,st=s?.Status,linked=Boolean(idOk(s?.DeviceId)&&st),age=Date.now()-Date.parse(s?.Updated),online=linked&&age>=-300000&&age<150000,weekly=linked&&st.Mode!=='daily';
@@ -41,15 +50,97 @@ function render(){
  $('today').textContent=linked&&st.Enabled?duration(st.Remaining):'—';
  $('scope').textContent=!linked?'PC 연결 후 이용할 수 있습니다.':!st.Enabled?'PC에서 시간 제한이 꺼져 있습니다.':(st.Mode==='both'?'오늘과 이번 주 한도를 함께 추가합니다.':st.Mode==='weekly'?'이번 주 한도에 추가합니다.':'오늘 한도에 추가합니다.')+(!online?' · PC 연결 시 반영':'');
  $('updated').textContent=linked?(online?'최근 동기화 ':'마지막 연결 ')+new Date(s.Updated).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'PC 연결을 기다리는 중';
- $('refresh').setAttribute('aria-busy',String(busy));$('refresh').disabled=busy;
- document.querySelectorAll('[data-minutes]').forEach(b=>b.disabled=busy||!canRequest(s));
- const el=$('requests');el.replaceChildren();const rows=commands.filter(c=>c.DeviceId===s?.DeviceId).reverse().slice(0,6);
- if(!rows.length)el.textContent='아직 요청이 없습니다.';
- for(const c of rows){const a=document.createElement('div');a.className='request-row';const l=document.createElement('span'),r=document.createElement('span');l.textContent='+'+c.Minutes+'분';const receipt=receiptFor(c,s),result=receipt==='applied'?'applied':receipt==='rejected'?'rejected':c.Expires*1000<Date.now()?'expired':'pending';a.dataset.result=result;r.textContent={applied:'적용 완료',rejected:'거절됨',expired:'만료',pending:'반영 대기'}[result];a.append(l,r);el.append(a);}
+ $('refresh').setAttribute('aria-busy',String(refreshing));$('refresh').disabled=refreshing;
+ document.querySelectorAll('[data-minutes]').forEach(b=>b.disabled=submitting||!canRequest(s));
+ const el=$('requests'), rows=commands.filter(c=>c.DeviceId===s?.DeviceId).reverse().slice(0,6).map(c=>{
+  const receipt=receiptFor(c,s),result=receipt==='applied'?'applied':receipt==='rejected'?'rejected':c.Expires*1000<Date.now()?'expired':'pending';
+  return {id:c.Id,minutes:c.Minutes,result};
+ });
+ const key=JSON.stringify(rows);
+ if(key!==requestsKey){
+  requestsKey=key;el.replaceChildren();
+  if(!rows.length)el.textContent='아직 요청이 없습니다.';
+  for(const c of rows){const a=document.createElement('div');a.className='request-row';const l=document.createElement('span'),r=document.createElement('span');l.textContent='+'+c.minutes+'분';a.dataset.result=c.result;r.textContent={applied:'적용 완료',rejected:'거절됨',expired:'만료',pending:'반영 대기'}[c.result];a.append(l,r);el.append(a);}
+ }
 }
-async function refresh(){if(!token||busy)return;const auth=token,gen=epoch;busy=true;render();try{await verify(auth);const [issue,rows]=await Promise.all([api('/issues/'+ISSUE,'GET',undefined,auth),getComments(auth)]);if(gen!==epoch)return;state=parseState(issue);commands=rows;$('error').textContent='';}catch(e){if(gen===epoch){state=null;$('error').textContent=e.message;}}finally{if(gen===epoch){busy=false;render();}}}
-async function add(minutes){if(busy||!canRequest(state)||!token)return;const auth=token,gen=epoch;busy=true;render();$('request-message').textContent='요청 전송 중…';try{await verify(auth);const fresh=parseState(await api('/issues/'+ISSUE,'GET',undefined,auth));if(gen!==epoch)return;if(fresh.DeviceId!==state.DeviceId)throw Error('기기가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');const cmd=makeCommand(fresh,minutes,crypto.randomUUID());await api('/issues/'+ISSUE+'/comments','POST',{body:commandPrefix+JSON.stringify(cmd)},auth);if(gen===epoch){commands.push(cmd);$('request-message').textContent='요청 전송 완료. PC의 적용 확인을 기다립니다.';}}catch(e){if(gen===epoch)$('request-message').textContent=e.message;}finally{if(gen===epoch){busy=false;render();refresh();}}}
+// Comments never delay display of the verified device state, and never block sending a request.
+async function refreshComments(auth,gen){
+ if(commentsLoading||submitting||gen!==epoch||!token)return;
+ commentsLoading=true;const version=mutation;
+ try{
+  const rows=await getComments(auth);
+  if(gen!==epoch||version!==mutation)return;
+  commands=rows;render();
+ }catch(e){
+  // Keep previously displayed requests; failures here must not erase the device state.
+  if(gen===epoch&&version===mutation)$('request-message').textContent=$('request-message').textContent||'최근 요청 목록을 불러오지 못했습니다.';
+ }finally{
+  if(gen===epoch){
+   commentsLoading=false;
+   if(version!==mutation&&!submitting)refreshComments(auth,gen);
+  }
+ }
+}
+async function refresh(){
+ if(!token||refreshing||submitting)return;
+ const auth=token,gen=epoch,version=mutation;
+ refreshing=true;render();
+ try{
+  const fresh=await readVerifiedState(auth);
+  if(gen!==epoch||version!==mutation)return;
+  state=fresh;$('error').textContent='';render();
+  refreshComments(auth,gen);
+ }catch(e){
+  if(gen===epoch&&version===mutation){state=null;$('error').textContent=e.message;render();}
+ }finally{
+  if(gen===epoch){refreshing=false;render();if(version!==mutation&&!submitting)refresh();}
+ }
+}
+async function add(minutes){
+ if(submitting||!canRequest(state)||!token)return;
+ const auth=token,gen=epoch,device=state.DeviceId;
+ // In-flight background reads cannot supersede the fresh state used to authorize a new command.
+ submitting=true;mutation++;render();$('request-message').textContent='요청 전송 중…';
+ try{
+  const fresh=await readVerifiedState(auth);
+  if(gen!==epoch)return;
+  if(fresh.DeviceId!==device)throw Error('기기가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
+  const cmd=makeCommand(fresh,minutes,crypto.randomUUID());
+  await api('/issues/'+ISSUE+'/comments','POST',{body:commandPrefix+JSON.stringify(cmd)},auth);
+  if(gen===epoch){state=fresh;commands.push(cmd);$('request-message').textContent='요청 전송 완료. PC의 적용 확인을 기다립니다.';render();}
+ }catch(e){if(gen===epoch)$('request-message').textContent=e.message;}
+ finally{
+  if(gen===epoch){
+   submitting=false;render();
+   // Never retry a POST automatically, even if its outcome is uncertain.
+   refresh();
+  }
+ }
+}
 function resetTokenVisibility(){$('token').type='password';$('token-toggle').textContent='보기';$('token-toggle').setAttribute('aria-label','토큰 보기');$('token-toggle').setAttribute('aria-pressed','false');}
-function logout(){resetTokenVisibility();epoch++;clearInterval(timer);token='';state=null;commands=[];busy=false;$('token').value='';$('login').hidden=false;$('logout').hidden=true;$('dashboard').hidden=true;$('login-btn').disabled=false;$('error').textContent='';$('request-message').textContent='';}
-if(typeof document!=='undefined'){$('token-toggle').addEventListener('click',()=>{const x=$('token'),show=x.type==='password';x.type=show?'text':'password';$('token-toggle').textContent=show?'숨기기':'보기';$('token-toggle').setAttribute('aria-label',show?'토큰 숨기기':'토큰 보기');$('token-toggle').setAttribute('aria-pressed',String(show));});$('login-form').addEventListener('submit',async e=>{e.preventDefault();const value=$('token').value.trim();if(!tokenOk(value)){$('error').textContent='Fine-grained 토큰을 입력해 주세요.';return;}$('login-btn').disabled=true;$('token').value='';resetTokenVisibility();const gen=++epoch;try{await verify(value);const issue=await api('/issues/'+ISSUE,'GET',undefined,value);if(gen!==epoch)return;state=parseState(issue);token=value;$('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;$('error').textContent='';render();await refresh();if(gen===epoch&&token)timer=setInterval(refresh,15000);}catch(e){if(gen===epoch)$('error').textContent=e.message;}finally{if(gen===epoch)$('login-btn').disabled=false;}});$('logout').addEventListener('click',logout);$('refresh').addEventListener('click',refresh);document.querySelectorAll('[data-minutes]').forEach(b=>b.addEventListener('click',()=>add(Number(b.dataset.minutes))));}
+function logout(){resetTokenVisibility();epoch++;clearInterval(timer);token='';state=null;commands=[];refreshing=false;submitting=false;commentsLoading=false;requestsKey='';mutation=0;$('token').value='';$('login').hidden=false;$('logout').hidden=true;$('dashboard').hidden=true;$('login-btn').disabled=false;$('login-btn').textContent='연결하기';$('error').textContent='';$('request-message').textContent='';}
+if(typeof document!=='undefined'){
+ $('token-toggle').addEventListener('click',()=>{const x=$('token'),show=x.type==='password';x.type=show?'text':'password';$('token-toggle').textContent=show?'숨기기':'보기';$('token-toggle').setAttribute('aria-label',show?'토큰 숨기기':'토큰 보기');$('token-toggle').setAttribute('aria-pressed',String(show));});
+ $('login-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if($('login-btn').disabled)return;
+  const value=$('token').value.trim();
+  if(!tokenOk(value)){$('error').textContent='Fine-grained 토큰을 입력해 주세요.';return;}
+  $('login-btn').disabled=true;$('login-btn').textContent='연결 중…';$('error').textContent='';$('token').value='';resetTokenVisibility();
+  const gen=++epoch;
+  try{
+   const fresh=await readVerifiedState(value);
+   if(gen!==epoch)return;
+   state=fresh;token=value;$('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;render();
+   // Show the quota immediately. The single comments request finishes independently.
+   refreshComments(value,gen);
+   timer=setInterval(()=>{if(!document.hidden)refresh();},15000);
+  }catch(e){if(gen===epoch)$('error').textContent=e.message;}
+  finally{if(gen===epoch){$('login-btn').disabled=false;$('login-btn').textContent='연결하기';}}
+ });
+ $('logout').addEventListener('click',logout);
+ $('refresh').addEventListener('click',refresh);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+ document.querySelectorAll('[data-minutes]').forEach(b=>b.addEventListener('click',()=>add(Number(b.dataset.minutes))));
+}
 if(typeof module!=='undefined')module.exports={parseState,parseCommand,makeCommand,receiptFor,canRequest,tokenOk,paceFor,isLow,duration};

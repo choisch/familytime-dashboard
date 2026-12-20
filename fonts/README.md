@@ -1,0 +1,1 @@
+FamilyTime UI is a renamed, variable-weight, UI-character subset derived from Pretendard Variable. It retains original glyph outlines and variable weights. Uncovered characters fall back to the device font. The original copyright notices and SIL OFL 1.1 are in OFL.txt.
