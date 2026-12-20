@@ -2,6 +2,7 @@
 const REPO='choisch/familytime', REPO_ID=1504021075, ISSUE=1, API='https://api.github.com/repos/'+REPO, TITLE='FamilyTime device channel (do not close)';
 const statePrefix='FTSTATE1\n', commandPrefix='FTCMD1\n';
 const $=id=>document.getElementById(id);
+let savedConnection=false, storedToken='', connecting=false, vaultQueue=Promise.resolve();
 let token='', state=null, timer=null, commands=[], refreshing=false, submitting=false, commentsLoading=false, epoch=0, mutation=0, requestsKey='', latestControl=null;
 const idOk=s=>typeof s==='string'&&/^[\w-]{16,90}$/.test(s);
 const tokenOk=s=>typeof s==='string'&&s.startsWith('github_pat_')&&s.length<512&&!/\s/.test(s);
@@ -29,7 +30,7 @@ async function api(path='',method='GET',body,auth=token){
  const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),12000);
  try{
   const r=await fetch(API+path,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+auth,'X-GitHub-Api-Version':'2022-11-28',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
-  if(!r.ok)throw Error(r.status===401?'토큰이 유효하지 않습니다.':r.status===403||r.status===404?'저장소 또는 Issues 권한을 확인해 주세요.':'GitHub 연결 오류 ('+r.status+')');
+  if(!r.ok){const error=Error(r.status===401?'토큰이 유효하지 않습니다.':r.status===403||r.status===404?'저장소 또는 Issues 권한을 확인해 주세요.':'GitHub 연결 오류 ('+r.status+')');error.status=r.status;throw error;}
   return await r.json();
  }catch(e){
   if(method==='POST'&&(e.name==='AbortError'||e.name==='TypeError'))throw Error('전송 결과를 확인하지 못했습니다. 최근 요청을 확인한 뒤 다시 시도해 주세요.');
@@ -117,7 +118,7 @@ async function refresh(){
   state=fresh;$('error').textContent='';render();
   refreshComments(auth,gen);
  }catch(e){
-  if(gen===epoch&&version===mutation){state=null;$('error').textContent=e.message;render();}
+  if(gen===epoch&&version===mutation){if(e.status===401){logout('연결 토큰이 만료되었거나 폐기되었습니다. 유효한 토큰을 입력해 주세요.');return;}state=null;$('error').textContent=e.message;render();}
  }finally{
   if(gen===epoch){refreshing=false;render();if(version!==mutation&&!submitting)refresh();}
  }
@@ -147,28 +148,82 @@ async function submitCommand(minutes,action){
   }
  }
 }
+// Browser-local encrypted credential vault. The key is non-extractable but same-origin code
+// can still use it: this is not OS-keychain security. Do not remember on shared devices.
+const VAULT_DB='familytime-parent-v1', VAULT_STORE='credentials', VAULT_SLOT='github-pat';
+const vaultAvailable=()=>typeof indexedDB!=='undefined'&&typeof crypto!=='undefined'&&!!crypto.subtle;
+function openVault(){return new Promise((resolve,reject)=>{
+ const request=indexedDB.open(VAULT_DB,1);
+ let settled=false;const timeout=setTimeout(()=>{settled=true;reject(Error('저장소 응답 지연'));},4000);
+ const fail=()=>{if(!settled){settled=true;clearTimeout(timeout);reject(request.error||Error('저장소를 열 수 없습니다.'));}};
+ request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(VAULT_STORE))request.result.createObjectStore(VAULT_STORE);};
+ request.onblocked=fail;request.onerror=fail;
+ request.onsuccess=()=>{if(settled){request.result.close();return;}settled=true;clearTimeout(timeout);const db=request.result;db.onversionchange=()=>db.close();resolve(db);};
+});}
+async function vaultOp(mode,operation){
+ const db=await openVault();try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(VAULT_STORE,mode),request=operation(tx.objectStore(VAULT_STORE));
+  tx.oncomplete=()=>resolve(request.result);tx.onabort=()=>reject(tx.error||Error('저장소 작업 실패'));tx.onerror=()=>reject(tx.error||Error('저장소 작업 실패'));
+ });}finally{db.close();}
+}
+function queueVault(operation){const next=vaultQueue.then(operation,operation);vaultQueue=next.catch(()=>{});return next;}
+function rememberToken(value){return queueVault(async()=>{
+ if(!vaultAvailable())return false;
+ const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(value));
+ await vaultOp('readwrite',s=>s.put({version:1,key,iv,cipher},VAULT_SLOT));return true;
+});}
+function forgetToken(){return queueVault(async()=>{if(vaultAvailable())await vaultOp('readwrite',s=>s.delete(VAULT_SLOT));});}
+function loadToken(){return queueVault(async()=>{
+ if(!vaultAvailable())return '';
+ const row=await vaultOp('readonly',s=>s.get(VAULT_SLOT));if(!row)return '';
+ try{if(row.version!==1)throw Error('unknown format');const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:row.iv},row.key,row.cipher);const value=new TextDecoder().decode(plain);if(!tokenOk(value))throw Error('invalid token');return value;}
+ catch{await vaultOp('readwrite',s=>s.delete(VAULT_SLOT));return '';}
+});}
 function resetTokenVisibility(){$('token').type='password';$('token-toggle').textContent='보기';$('token-toggle').setAttribute('aria-label','토큰 보기');$('token-toggle').setAttribute('aria-pressed','false');}
-function logout(){resetTokenVisibility();epoch++;clearInterval(timer);token='';state=null;commands=[];refreshing=false;submitting=false;commentsLoading=false;requestsKey='';mutation=0;latestControl=null;$('token').value='';$('login').hidden=false;$('logout').hidden=true;$('dashboard').hidden=true;$('login-btn').disabled=false;$('login-btn').textContent='연결하기';$('error').textContent='';$('request-message').textContent='';$('control-message').textContent='';}
+function showRestore(retrying=false){$('login-form').hidden=true;$('restore-panel').hidden=false;$('restore-label').textContent=retrying?'저장된 연결로 접속 중…':'이 기기에 토큰이 저장되어 있습니다.';$('retry-connect').hidden=retrying;$('forget-token').hidden=retrying;}
+function showTokenForm(){$('restore-panel').hidden=true;$('login-form').hidden=false;$('login-btn').disabled=false;$('login-btn').textContent='연결하기';}
+function setSessionLabel(label){$('session-status').textContent=label;}
+function logout(message=''){
+ resetTokenVisibility();const gen=++epoch;clearInterval(timer);token='';storedToken='';savedConnection=false;connecting=false;state=null;commands=[];refreshing=false;submitting=false;commentsLoading=false;requestsKey='';mutation=0;latestControl=null;$('token').value='';$('login').hidden=false;$('logout').hidden=true;$('dashboard').hidden=true;showTokenForm();setSessionLabel('부모 관리');$('error').textContent=typeof message==='string'?message:'';$('request-message').textContent='';$('control-message').textContent='';
+ return forgetToken().catch(()=>{if(gen===epoch)$('error').textContent='저장된 연결을 삭제하지 못했습니다. 브라우저의 사이트 데이터를 삭제해 주세요.';});
+}
+async function connect(value,remember,restoring=false){
+ if(connecting)return;
+ if(!tokenOk(value)){$('error').textContent='Fine-grained 토큰을 입력해 주세요.';return;}
+ connecting=true;const gen=++epoch;
+ $('error').textContent='';
+ if(restoring)showRestore(true);
+ else{$('login-btn').disabled=true;$('login-btn').textContent='연결 중…';$('token').value='';resetTokenVisibility();}
+ try{
+  const fresh=await readVerifiedState(value);if(gen!==epoch)return;
+  state=fresh;token=value;storedToken='';savedConnection=restoring;setSessionLabel(restoring?'이 기기에 연결 저장됨':remember?'연결 정보 저장 중…':'부모 관리 · 임시 연결');
+  $('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;render();
+  refreshComments(value,gen);timer=setInterval(()=>{if(!document.hidden)refresh();},15000);
+  if(!restoring&&remember){
+   try{const saved=await rememberToken(value);if(gen!==epoch)return;savedConnection=saved;setSessionLabel(saved?'이 기기에 연결 저장됨':'부모 관리 · 임시 연결');if(!saved)$('error').textContent='이 브라우저는 연결 정보 저장을 지원하지 않습니다.';}
+   catch{if(gen===epoch){setSessionLabel('부모 관리 · 임시 연결');$('error').textContent='연결은 완료했지만 이 기기에 저장하지 못했습니다.';}}
+  }else if(!restoring){await forgetToken();}
+ }catch(e){if(gen!==epoch)return;
+  if(restoring){if(e.status===401){logout('저장된 토큰이 만료되었거나 폐기되었습니다. 유효한 토큰을 입력해 주세요.');return;}storedToken=value;showRestore(false);}
+  else showTokenForm();
+  $('error').textContent=e.message;
+ }finally{if(gen===epoch){connecting=false;$('login-btn').disabled=false;$('login-btn').textContent='연결하기';}}
+}
+async function restoreConnection(){
+ if(!vaultAvailable()){showTokenForm();return;}
+ const gen=++epoch;connecting=true;showRestore(true);
+ try{const value=await loadToken();if(gen!==epoch)return;connecting=false;if(value){storedToken=value;await connect(value,true,true);}else showTokenForm();}
+ catch{if(gen===epoch){connecting=false;showTokenForm();$('error').textContent='저장된 연결을 확인하지 못했습니다. 토큰을 입력해 주세요.';}}
+}
 if(typeof document!=='undefined'){
  $('token-toggle').addEventListener('click',()=>{const x=$('token'),show=x.type==='password';x.type=show?'text':'password';$('token-toggle').textContent=show?'숨기기':'보기';$('token-toggle').setAttribute('aria-label',show?'토큰 숨기기':'토큰 보기');$('token-toggle').setAttribute('aria-pressed',String(show));});
- $('login-form').addEventListener('submit',async e=>{
-  e.preventDefault();
-  if($('login-btn').disabled)return;
-  const value=$('token').value.trim();
-  if(!tokenOk(value)){$('error').textContent='Fine-grained 토큰을 입력해 주세요.';return;}
-  $('login-btn').disabled=true;$('login-btn').textContent='연결 중…';$('error').textContent='';$('token').value='';resetTokenVisibility();
-  const gen=++epoch;
-  try{
-   const fresh=await readVerifiedState(value);
-   if(gen!==epoch)return;
-   state=fresh;token=value;$('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;render();
-   // Show the quota immediately. The single comments request finishes independently.
-   refreshComments(value,gen);
-   timer=setInterval(()=>{if(!document.hidden)refresh();},15000);
-  }catch(e){if(gen===epoch)$('error').textContent=e.message;}
-  finally{if(gen===epoch){$('login-btn').disabled=false;$('login-btn').textContent='연결하기';}}
- });
- $('logout').addEventListener('click',logout);
+ $('login-form').addEventListener('submit',e=>{e.preventDefault();return connect($('token').value.trim(),$('remember').checked===true);});
+ $('retry-connect').addEventListener('click',()=>{if(storedToken)return connect(storedToken,true,true);});
+ $('forget-token').addEventListener('click',()=>logout());
+ $('logout').addEventListener('click',()=>logout());
+ if(vaultAvailable())restoreConnection();
  $('refresh').addEventListener('click',refresh);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
  document.querySelectorAll('[data-minutes]').forEach(b=>b.addEventListener('click',()=>add(Number(b.dataset.minutes))));

@@ -5,15 +5,15 @@
 <meta name="theme-color" content="#f3f5f4">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer"><title>FamilyTime · 부모 관리</title>
-<link rel="stylesheet" href="styles.css?v=1.7"><link rel="preload" href="fonts/FamilyTimeUI-v17.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=1.8"><link rel="preload" href="fonts/FamilyTimeUI-v18.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body><main>
-<header class="app-header"><div class="brand"><div class="logo" aria-hidden="true"><i></i></div><div><h1>FamilyTime</h1><p>부모 관리</p></div></div><button id="logout" class="secondary" hidden>로그아웃</button></header>
+<header class="app-header"><div class="brand"><div class="logo" aria-hidden="true"><i></i></div><div><h1>FamilyTime</h1><p id="session-status" aria-live="polite">부모 관리</p></div></div><button id="logout" class="secondary" hidden>로그아웃</button></header>
 <section class="panel login-card" id="login">
   <div class="lock-icon" aria-hidden="true"><span></span></div>
   <h2>부모 연결</h2><p class="muted">휴대폰에서 PC 이용 시간을 확인하고 추가할 수 있어요.</p>
-  <form id="login-form"><label for="token">GitHub 연결 토큰</label><div class="token-field"><input type="password" id="token" autocomplete="off" spellcheck="false" required placeholder="github_pat_…"><button type="button" class="token-toggle" id="token-toggle" aria-label="토큰 보기" aria-pressed="false">보기</button></div><button type="submit" id="login-btn" class="primary">연결하기</button></form>
-  <div class="login-help"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">토큰 발급하기 <span aria-hidden="true">↗</span></a><p>저장소 <strong>choisch/familytime</strong> · Issues 읽기 및 쓰기 권한</p><p>토큰은 저장하지 않으며, 페이지를 닫으면 연결이 해제됩니다.</p></div>
+  <div id="restore-panel" class="restore-panel" hidden><strong id="restore-label" role="status">저장된 연결 확인 중…</strong><button id="retry-connect" class="primary" hidden>다시 연결</button><button id="forget-token" class="secondary" hidden>저장된 토큰 삭제</button></div><form id="login-form"><label for="token">GitHub 연결 토큰</label><div class="token-field"><input type="password" id="token" autocomplete="off" spellcheck="false" required placeholder="github_pat_…"><button type="button" class="token-toggle" id="token-toggle" aria-label="토큰 보기" aria-pressed="false">보기</button></div><label class="remember-option"><input type="checkbox" id="remember" checked><span>이 기기에 연결 유지<small>본인만 사용하는 휴대폰에서 선택하세요.</small></span></label><button type="submit" id="login-btn" class="primary">연결하기</button></form>
+  <div class="login-help"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">토큰 발급하기 <span aria-hidden="true">↗</span></a><p>저장소 <strong>choisch/familytime</strong> · Issues 읽기 및 쓰기 권한</p><p>연결 유지 시 이 브라우저에만 토큰 정보를 보관합니다. 로그아웃하면 삭제됩니다.</p></div>
 </section>
 <div id="dashboard" hidden>
   <div class="device-row"><div class="device"><span class="device-icon" aria-hidden="true"></span><div><strong>자녀 PC</strong><p id="updated">연결 대기</p></div></div><span id="connection" class="pill" data-state="waiting">확인 중</span><button id="refresh" class="icon-button" aria-label="상태 새로고침" title="새로고침">↻</button></div>
@@ -41,4 +41,4 @@
   <section class="panel requests"><h2>최근 요청</h2><div id="requests" class="muted">아직 요청이 없습니다.</div></section>
 </div>
 <p class="notice" id="error" role="alert"></p><footer><span class="shield" aria-hidden="true">✓</span> 상세 이용 기록은 PC에만 남습니다.</footer>
-</main><script src="app.js?v=1.7" defer></script></body></html>
+</main><script src="app.js?v=1.8" defer></script></body></html>
