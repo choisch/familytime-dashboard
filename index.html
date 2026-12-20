@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#f3f5f4">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer"><title>FamilyTime · 부모 관리</title>
-<link rel="stylesheet" href="styles.css?v=1.6"><link rel="preload" href="fonts/FamilyTimeUI.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=1.7"><link rel="preload" href="fonts/FamilyTimeUI-v17.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body><main>
 <header class="app-header"><div class="brand"><div class="logo" aria-hidden="true"><i></i></div><div><h1>FamilyTime</h1><p>부모 관리</p></div></div><button id="logout" class="secondary" hidden>로그아웃</button></header>
@@ -24,6 +24,13 @@
     <div class="mini-stats"><div><p>이용 상태</p><strong id="active">—</strong></div><div><p>현재 이용 가능</p><strong id="today">—</strong></div></div>
   </section>
   <p id="low-time" class="time-alert" role="status" hidden></p>
+  <section class="panel remote-control" id="remote-control">
+    <div class="control-heading"><h2>원격 이용 관리</h2><span id="control-state" role="status">PC 연결 대기</span></div>
+    <p class="muted">종료 후에도 남은 주간 시간은 유지됩니다. 부모가 재개할 때까지 이용을 제한합니다.</p>
+    <div class="stop-buttons"><button class="stop-grace" data-action="pause_grace" disabled>1분 안내 후 종료</button><button class="stop-now" data-action="pause_now" disabled>즉시 종료</button></div>
+    <button class="resume-button" data-action="resume" disabled>이용 재개</button>
+    <p id="control-message" role="status" aria-live="polite"></p><p class="control-foot">명령은 PC 연결 상태에 따라 지연될 수 있습니다. 자녀 계정만 로그아웃합니다.</p>
+  </section>
   <section class="panel controls"><h2>시간 추가</h2><p id="scope" class="muted">기기 연결 후 사용할 수 있습니다.</p><div class="buttons"><button data-minutes="15" disabled><b>+15</b><span>분</span></button><button data-minutes="30" disabled><b>+30</b><span>분</span></button><button data-minutes="60" disabled><b>+60</b><span>분</span></button></div><p id="request-message" role="status" aria-live="polite"></p></section>
   <section class="panel pace" id="pace-card" hidden>
     <div class="pace-head"><h2>오늘 이용 페이스</h2><span id="pace-badge" class="pace-badge">평균 이내</span></div>
@@ -34,4 +41,4 @@
   <section class="panel requests"><h2>최근 요청</h2><div id="requests" class="muted">아직 요청이 없습니다.</div></section>
 </div>
 <p class="notice" id="error" role="alert"></p><footer><span class="shield" aria-hidden="true">✓</span> 상세 이용 기록은 PC에만 남습니다.</footer>
-</main><script src="app.js?v=1.6" defer></script></body></html>
+</main><script src="app.js?v=1.7" defer></script></body></html>
