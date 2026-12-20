@@ -1,44 +1,14 @@
 <!doctype html>
 <html lang="ko">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f3f5f4">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
-<meta name="referrer" content="no-referrer"><title>FamilyTime · 부모 관리</title>
-<link rel="stylesheet" href="styles.css?v=1.8"><link rel="preload" href="fonts/FamilyTimeUI-v18.woff2" as="font" type="font/woff2" crossorigin>
-</head>
-<body><main>
-<header class="app-header"><div class="brand"><div class="logo" aria-hidden="true"><i></i></div><div><h1>FamilyTime</h1><p id="session-status" aria-live="polite">부모 관리</p></div></div><button id="logout" class="secondary" hidden>로그아웃</button></header>
-<section class="panel login-card" id="login">
-  <div class="lock-icon" aria-hidden="true"><span></span></div>
-  <h2>부모 연결</h2><p class="muted">휴대폰에서 PC 이용 시간을 확인하고 추가할 수 있어요.</p>
-  <div id="restore-panel" class="restore-panel" hidden><strong id="restore-label" role="status">저장된 연결 확인 중…</strong><button id="retry-connect" class="primary" hidden>다시 연결</button><button id="forget-token" class="secondary" hidden>저장된 토큰 삭제</button></div><form id="login-form"><label for="token">GitHub 연결 토큰</label><div class="token-field"><input type="password" id="token" autocomplete="off" spellcheck="false" required placeholder="github_pat_…"><button type="button" class="token-toggle" id="token-toggle" aria-label="토큰 보기" aria-pressed="false">보기</button></div><label class="remember-option"><input type="checkbox" id="remember" checked><span>이 기기에 연결 유지<small>본인만 사용하는 휴대폰에서 선택하세요.</small></span></label><button type="submit" id="login-btn" class="primary">연결하기</button></form>
-  <div class="login-help"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">토큰 발급하기 <span aria-hidden="true">↗</span></a><p>저장소 <strong>choisch/familytime</strong> · Issues 읽기 및 쓰기 권한</p><p>연결 유지 시 이 브라우저에만 토큰 정보를 보관합니다. 로그아웃하면 삭제됩니다.</p></div>
-</section>
-<div id="dashboard" hidden>
-  <div class="device-row"><div class="device"><span class="device-icon" aria-hidden="true"></span><div><strong>자녀 PC</strong><p id="updated">연결 대기</p></div></div><span id="connection" class="pill" data-state="waiting">확인 중</span><button id="refresh" class="icon-button" aria-label="상태 새로고침" title="새로고침">↻</button></div>
-  <section class="panel hero" id="weekly-card">
-    <div class="hero-label"><span id="quota-label">이번 주 남은 시간</span><span id="week" class="period"></span></div>
-    <div id="remaining" class="big">—</div>
-    <div id="quota-details"><progress id="progress" max="100" value="0" aria-label="이용 한도 중 사용 비율"></progress><div class="label-row quota-summary"><span id="used">사용 —</span><span id="allowed">한도 —</span></div></div>
-    <div class="mini-stats"><div><p>이용 상태</p><strong id="active">—</strong></div><div><p>현재 이용 가능</p><strong id="today">—</strong></div></div>
-  </section>
-  <p id="low-time" class="time-alert" role="status" hidden></p>
-  <section class="panel remote-control" id="remote-control">
-    <div class="control-heading"><h2>원격 이용 관리</h2><span id="control-state" role="status">PC 연결 대기</span></div>
-    <p class="muted">종료 후에도 남은 주간 시간은 유지됩니다. 부모가 재개할 때까지 이용을 제한합니다.</p>
-    <div class="stop-buttons"><button class="stop-grace" data-action="pause_grace" disabled>1분 안내 후 종료</button><button class="stop-now" data-action="pause_now" disabled>즉시 종료</button></div>
-    <button class="resume-button" data-action="resume" disabled>이용 재개</button>
-    <p id="control-message" role="status" aria-live="polite"></p><p class="control-foot">명령은 PC 연결 상태에 따라 지연될 수 있습니다. 자녀 계정만 로그아웃합니다.</p>
-  </section>
-  <section class="panel controls"><h2>시간 추가</h2><p id="scope" class="muted">기기 연결 후 사용할 수 있습니다.</p><div class="buttons"><button data-minutes="15" disabled><b>+15</b><span>분</span></button><button data-minutes="30" disabled><b>+30</b><span>분</span></button><button data-minutes="60" disabled><b>+60</b><span>분</span></button></div><p id="request-message" role="status" aria-live="polite"></p></section>
-  <section class="panel pace" id="pace-card" hidden>
-    <div class="pace-head"><h2>오늘 이용 페이스</h2><span id="pace-badge" class="pace-badge">평균 이내</span></div>
-    <div class="pace-values"><div><span>오늘 이용</span><strong id="daily-used">—</strong></div><div><span>하루 평균 기준</span><strong id="daily-average">—</strong></div></div>
-    <progress id="pace-progress" max="100" value="0" aria-label="하루 평균 이용 기준에 대한 이용 비율"></progress>
-    <p id="pace-note" class="small"></p>
-  </section>
-  <section class="panel requests"><h2>최근 요청</h2><div id="requests" class="muted">아직 요청이 없습니다.</div></section>
-</div>
-<p class="notice" id="error" role="alert"></p><footer><span class="shield" aria-hidden="true">✓</span> 상세 이용 기록은 PC에만 남습니다.</footer>
-</main><script src="app.js?v=1.8" defer></script></body></html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="refresh" content="0;url=https://familytime-parent.choisch.workers.dev/">
+<title>FamilyTime · 부모 관리</title>
+<link rel="canonical" href="https://familytime-parent.choisch.workers.dev/">
+<style>
+:root{font-family:system-ui,-apple-system,sans-serif;color:#263f37;background:#f3f5f4}body{margin:0;padding:24px}main{max-width:400px;margin:20vh auto 0;background:white;border:1px solid #e0e7e3;border-radius:20px;padding:28px;text-align:center}h1{font-size:25px;margin:0 0 14px}p{color:#5c7066;line-height:1.55;margin:0 0 20px}a{display:block;background:#28624c;color:white;text-decoration:none;padding:14px 16px;border-radius:10px;font-weight:600}a:focus-visible{outline:3px solid #80b89b;outline-offset:3px}
+</style>
+</head><body><main><h1>FamilyTime</h1><p>이메일 인증 부모 관리 화면으로 이동합니다.<br>GitHub 토큰은 더 이상 입력하지 않아도 됩니다.</p><a href="https://familytime-parent.choisch.workers.dev/">부모 관리 앱 열기</a></main></body></html>

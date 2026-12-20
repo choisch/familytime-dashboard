@@ -1,2 +1,6 @@
-# FamilyTime Dashboard
-Static, mobile-first parent interface. Contains no credentials or device information. FamilyTime UI is a renamed, variable-weight UI glyph subset derived from Pretendard Variable, bundled under OFL; see fonts/OFL.txt and fonts/README.md. v1.7 adds confirmed child-only logout and resume commands when supported by the Windows client. The private data channel remains separate.
+# FamilyTime — 부모 관리 앱
+기존 GitHub Pages 주소는 이메일 인증을 사용하는 부모 관리 서비스로 연결합니다.
+
+[부모 관리 앱](https://familytime-parent.choisch.workers.dev/)
+
+이 공개 화면에는 가족 이용 기록이나 연결 토큰이 포함되지 않습니다.
